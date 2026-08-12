@@ -1,0 +1,1662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eye Recommend - Invoice Reconciliation</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root {
+    --navy: #1f3a5f; --blue: #305496; --bg: #f4f6fa; --card: #ffffff;
+    --ok: #1e7a3c; --warn: #b7791f; --err: #b23030; --line: #d9dee8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: #222; padding: 24px;
+    display: flex; gap: 20px; align-items: flex-start; }
+  #main { flex: 1; min-width: 0; }
+  #sidebar { width: 235px; flex-shrink: 0; background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px; position: sticky; top: 24px; max-height: calc(100vh - 48px);
+    overflow-y: auto; }
+  body.side-hidden #sidebar { display: none; }
+  #sideHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  #sidebar h2 { font-size: 13px; color: var(--navy); }
+  #sideCollapse { border: 1px solid var(--line); background: #fff; color: #667; border-radius: 6px;
+    width: 24px; height: 24px; font-size: 15px; line-height: 1; cursor: pointer; }
+  #sideCollapse:hover { color: var(--blue); border-color: var(--blue); }
+  #newWsBtn { width: 100%; margin-bottom: 10px; background: var(--blue); color: #fff; border: none;
+    border-radius: 8px; padding: 9px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  #newWsBtn:hover { background: var(--navy); }
+  .wsItem { padding: 9px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px;
+    border: 1px solid transparent; position: relative; }
+  .wsItem:hover { background: #edf0f6; }
+  .wsItem.active { background: #e8eefb; border-color: var(--blue); }
+  .wsItem .wname { font-size: 13px; font-weight: 600; color: var(--navy); overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; padding-right: 34px; }
+  .wsItem .wsub { font-size: 11px; color: #778; margin-top: 2px; }
+  .wsItem .wact { position: absolute; right: 6px; top: 8px; display: none; }
+  .wsItem:hover .wact { display: block; }
+  .wact span { font-size: 12px; color: #99a; cursor: pointer; padding: 2px 3px; }
+  .wact span:hover { color: var(--err); }
+  h1 { color: var(--navy); font-size: 22px; margin-bottom: 4px; }
+  .sub { color: #667; font-size: 13px; margin-bottom: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  .meta { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .meta label { font-size: 12px; color: #556; display: block; margin-bottom: 3px; }
+  .meta input, .meta select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  #drop {
+    border: 2px dashed var(--blue); border-radius: 10px; padding: 42px 20px; text-align: center;
+    color: var(--blue); font-size: 15px; cursor: pointer; transition: background .15s;
+  }
+  #drop.hover { background: #e8eefb; }
+  #drop strong { display: block; font-size: 17px; margin-bottom: 6px; }
+  #fileInput { display: none; }
+  .notice { font-size: 12.5px; color: #664d03; background: #fff6dd; border: 1px solid #eedc9a;
+    border-radius: 8px; padding: 10px 14px; margin-top: 12px; line-height: 1.5; }
+  #progress { font-size: 13px; color: #556; margin-top: 10px; min-height: 18px; }
+  #summary { display: none; gap: 18px; margin-bottom: 12px; flex-wrap: wrap; }
+  .pill { padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .pill.ok { background: #e2f3e8; color: var(--ok); }
+  .pill.warn { background: #fdf1dc; color: var(--warn); }
+  .pill.err { background: #fbe4e4; color: var(--err); }
+  .pill.net { background: #e8eefb; color: var(--navy); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { background: var(--blue); color: #fff; padding: 8px 6px; text-align: left; position: sticky; top: 0; white-space: nowrap; }
+  td { border-bottom: 1px solid var(--line); padding: 4px; vertical-align: top; }
+  td input { width: 100%; border: 1px solid transparent; border-radius: 4px; padding: 4px 5px;
+    font-size: 12.5px; background: transparent; }
+  td input:focus { border-color: var(--blue); background: #fff; outline: none; }
+  tr.review { background: #fffaf0; }
+  tr.scanned { background: #fdf3f3; }
+  .status { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+  .status.auto { background: #e2f3e8; color: var(--ok); }
+  .status.review { background: #fdf1dc; color: var(--warn); }
+  .status.scanned { background: #fbe4e4; color: var(--err); }
+  .filecol { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: #445; }
+  #tableWrap { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; display: none; }
+  .btn { background: var(--blue); color: #fff; border: none; padding: 10px 22px; border-radius: 8px;
+    font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  .btn:hover { background: var(--navy); }
+  .btn:disabled { background: #aab; cursor: default; }
+  .note-cell { min-width: 180px; }
+  .thumb { width: 44px; height: 58px; object-fit: cover; object-position: top;
+    border: 1px solid var(--line); border-radius: 4px; cursor: zoom-in; background: #eee;
+    display: block; }
+  .thumb:hover { border-color: var(--blue); box-shadow: 0 0 0 2px #c8d6f5; }
+  #viewer { display: none; position: fixed; inset: 0; background: rgba(20,28,45,.75);
+    z-index: 50; padding: 24px; }
+  #viewer.open { display: flex; flex-direction: column; align-items: center; }
+  #viewerBar { width: min(940px, 96vw); display: flex; justify-content: space-between;
+    align-items: center; margin-bottom: 8px; color: #fff; font-size: 14px; }
+  #viewerBar .vbtn { background: #fff; color: var(--navy); border: none; border-radius: 6px;
+    padding: 6px 14px; font-weight: 700; cursor: pointer; margin-left: 8px; }
+  #viewerPages { width: min(940px, 96vw); flex: 1; overflow: auto; background: #2a3550;
+    border-radius: 10px; padding: 14px; }
+  .pageWrap { position: relative; margin: 0 auto 14px; background: #fff; border-radius: 4px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.4); overflow: hidden; }
+  .pageWrap canvas { display: block; }
+  /* Selectable text layer (uses the PDF's embedded/OCR text) */
+  .textLayer { position: absolute; inset: 0; overflow: hidden; line-height: 1; text-align: initial; }
+  .textLayer span, .textLayer br { color: transparent; position: absolute; white-space: pre;
+    cursor: text; transform-origin: 0% 0%; }
+  .textLayer span::selection { background: rgba(48, 84, 150, .45); color: transparent; }
+  #viewerHint { color: #cdd6ea; font-size: 12px; }
+  /* Tabs + reconciliation */
+  #tabBar { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab { padding: 8px 18px; border: 1px solid var(--line); border-bottom: none;
+    border-radius: 8px 8px 0 0; background: #edf0f6; color: #556; font-size: 13.5px;
+    font-weight: 600; cursor: pointer; }
+  .tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .tab .cnt { font-weight: 400; opacity: .8; }
+  .mk { font-size: 14px; font-weight: 700; cursor: pointer; display: inline-block;
+    width: 20px; text-align: center; }
+  .mk.ok { color: var(--ok); } .mk.amt { color: var(--warn); }
+  .mk.missing { color: var(--err); } .mk.none { color: #99a; cursor: default; }
+  tr.flash { animation: rowflash 1.6s ease-out; }
+  @keyframes rowflash { 0% { background: #ffe9a8; } 100% { background: transparent; } }
+  #stmtWrap, #reconWrap { max-height: 60vh; overflow: auto; border: 1px solid var(--line);
+    border-radius: 8px; display: none; }
+  .rsec { padding: 12px 14px 4px; font-size: 13px; font-weight: 700; color: var(--navy); }
+  .rsec small { font-weight: 400; color: #667; }
+  #stmtMeta { font-size: 12.5px; color: #556; margin: 0 0 10px; }
+  .stmtbtn { background: #fff; color: var(--blue); border: 1.5px solid var(--blue);
+    border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .stmtbtn:hover { background: #e8eefb; }
+  #topBar { display: flex; justify-content: space-between; align-items: flex-start; }
+  #toolBar { display: flex; gap: 8px; }
+  .btn-sm { background: #fff; color: var(--navy); border: 1.5px solid var(--line);
+    border-radius: 8px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .btn-sm:hover { border-color: var(--blue); color: var(--blue); }
+  .btn-danger { border-color: #e3b1b1; color: var(--err); }
+  .btn-danger:hover { background: #fbe4e4; border-color: var(--err); color: var(--err); }
+  #restoreNote { font-size: 12.5px; color: #1e5c8a; background: #e3f0fb; border: 1px solid #b5d4ee;
+    border-radius: 8px; padding: 9px 14px; margin-bottom: 12px; display: none; }
+  .delx { color: #b8bcc8; font-weight: 700; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+  .delx:hover { color: var(--err); background: #fbe4e4; }
+  .btn-sm:disabled { opacity: .45; cursor: default; }
+  .btn-sm:disabled:hover { border-color: var(--line); color: var(--navy); }
+  select.status { border: none; cursor: pointer; font-weight: 700; font-size: 11px;
+    padding: 3px 6px; border-radius: 999px; appearance: auto; }
+  .status.verified { background: #d9efe2; color: #14532d; }
+  .dupbadge { background: #fbe4e4; color: var(--err); font-size: 10.5px; font-weight: 800;
+    border-radius: 999px; padding: 2px 6px; margin-left: 4px; cursor: help; }
+  #filterBar { display: none; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+  .fchip { padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px;
+    background: #fff; color: #556; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .fchip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+  #footer { margin-top: 18px; font-size: 11.5px; color: #99a; text-align: center; }
+  #printReport { display: none; }
+  @media print {
+    body > *:not(#printReport) { display: none !important; }
+    body { background: #fff; padding: 0; }
+    #printReport { display: block; font-size: 12px; color: #000; }
+    #printReport h2 { font-size: 18px; margin-bottom: 2px; }
+    #printReport h3 { font-size: 14px; margin: 14px 0 6px; }
+    #printReport .meta { color: #444; margin-bottom: 10px; }
+    #printReport table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    #printReport th, #printReport td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+    #printReport th { background: #eee; }
+    #printReport .sig { margin-top: 30px; display: flex; gap: 60px; }
+    #printReport .sig div { border-top: 1px solid #000; padding-top: 4px; width: 220px; }
+  }
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <div id="sideHead">
+    <h2>Reconciliations</h2>
+    <button id="sideCollapse" title="Hide sidebar (reopen with the ☰ button)">‹</button>
+  </div>
+  <button id="newWsBtn">+ New reconciliation</button>
+  <div id="wsList"></div>
+</div>
+<div id="main">
+<div id="topBar">
+  <div style="display:flex; align-items:flex-start; gap:12px;">
+    <button class="btn-sm" id="sideToggle" title="Show / hide the reconciliations sidebar">☰</button>
+    <div>
+      <h1>Eye Recommend - Invoice Reconciliation</h1>
+      <div class="sub">Cowichan Eyecare — drop a folder of vendor invoice PDFs, review, reconcile against the ER statement, export. Runs entirely in your browser; nothing is uploaded.</div>
+    </div>
+  </div>
+  <div id="toolBar">
+    <button class="btn-sm" id="undoBtn" title="Undo (Ctrl+Z)" disabled>↩ Undo</button>
+    <button class="btn-sm" id="redoBtn" title="Redo (Ctrl+Shift+Z / Ctrl+Y)" disabled>↪ Redo</button>
+    <button class="btn-sm" id="saveBtn" title="Download a progress file you can load later or on another computer">Save progress</button>
+    <button class="btn-sm" id="loadBtn" title="Load a previously saved progress file">Load progress</button>
+    <input type="file" id="loadInput" accept=".json" style="display:none">
+    <button class="btn-sm btn-danger" id="resetBtn">Reset</button>
+  </div>
+</div>
+<div id="restoreNote"></div>
+
+<div class="card">
+  <div class="meta">
+    <div><label>Clinic</label>
+      <select id="clinic">
+        <option>Cobble Hill</option><option>Duncan</option><option>Westhills</option>
+        <option>Chemainus</option><option>Lake Cowichan</option>
+      </select></div>
+    <div><label>Month</label><input id="month" placeholder="e.g. February 2026" size="16"></div>
+    <div><label>Eye Recommend statement</label>
+      <button class="stmtbtn" id="stmtBtn">Load Detail Statement PDF</button>
+      <input type="file" id="stmtInput" accept=".pdf" style="display:none"></div>
+  </div>
+  <div id="drop">
+    <strong>Drop invoice folder here</strong>
+    or click to choose PDF files
+    <input type="file" id="fileInput" multiple accept=".pdf" webkitdirectory>
+  </div>
+  <div class="notice"><b>Accuracy note:</b> this tool reads the text layer of PDFs and auto-records only clean, unambiguous invoices. <b>Scanned invoices (Hoya, LensChoice, Maui Jim, Thea…) and statements can't be read reliably here</b> — they're flagged red/amber for manual entry: open the PDF, type the values into the row, then export. Every field in the table is editable. Credit memos are recorded as negative totals. For fully automatic extraction of scanned vendors, use the Claude invoice-extraction skill instead.</div>
+  <div id="progress"></div>
+</div>
+
+<div class="card" id="results" style="display:none">
+  <div id="summary" style="display:flex"></div>
+  <div id="stmtMeta"></div>
+  <div id="tabBar">
+    <button class="tab active" data-tab="tableWrap">Invoices <span class="cnt" id="cntInv"></span></button>
+    <button class="tab" data-tab="stmtWrap">Statement <span class="cnt" id="cntStmt"></span></button>
+    <button class="tab" data-tab="reconWrap">Reconcile <span class="cnt" id="cntRecon"></span></button>
+  </div>
+  <div id="filterBar"></div>
+  <div id="tableWrap">
+    <table id="tbl">
+      <thead><tr>
+        <th></th><th>Status</th><th>View</th><th>File</th><th>Vendor</th><th>Invoice #</th><th>Date in</th><th>Date out</th>
+        <th>Account</th><th>Subtotal</th><th>Discount</th><th>Handling</th><th>Total</th>
+        <th>Curr</th><th>Type</th><th class="note-cell">Notes</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div id="stmtWrap">
+    <table id="stmtTbl">
+      <thead><tr>
+        <th></th><th>Supplier</th><th>Invoice #</th><th>Date</th><th>Gross</th><th>ER Discount</th><th>Total Due</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div id="reconWrap"></div>
+  <button class="btn" id="exportBtn">Download CSV</button>
+  <button class="btn" id="reconBtn" style="display:none">Download reconciliation CSV</button>
+  <button class="btn" id="printBtn" style="display:none">Print reconciliation report</button>
+</div>
+<div id="footer"></div>
+</div>
+<div id="printReport"></div>
+
+<div id="viewer">
+  <div id="viewerBar">
+    <span id="viewerTitle"></span>
+    <span id="viewerHint">Text is selectable — drag to copy values</span>
+    <span>
+      <button class="vbtn" id="viewerZoomOut">−</button>
+      <button class="vbtn" id="viewerZoomIn">+</button>
+      <button class="vbtn" id="viewerClose">Close ✕</button>
+    </span>
+  </div>
+  <div id="viewerPages"></div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+/* ---------- Clinic account numbers ----------
+   Used ONLY to auto-fill the Account column when the number also appears on
+   the invoice. The app is fully functional with these blank — the publicly
+   hosted copy ships them empty so account numbers aren't published. To use
+   them on an internal copy, fill in the values below.                      */
+const ACCT = {
+  hoya:       "",
+  lenschoice: "",
+  essilor:    "",
+  bausch:     "",
+  jnj:        "",
+};
+
+/* ---------- Vendor rules (ported from vendors.yaml) ---------- */
+const VENDORS = [
+  { name: "Hoya", aliases: ["hoya lens"], invRe: /^(73|94)\d{4}$/, account: ACCT.hoya, scanned: true },
+  { name: "LensChoice (Hoya)", aliases: ["lenschoice"], invRe: /^(73|94)\d{4}$/, account: ACCT.lenschoice, scanned: true, filenameWins: true },
+  { name: "Hoya DR Private Label", aliases: ["dr private label (hoya)"], invRe: /^(73|94)\d{4}$/, account: ACCT.hoya, scanned: true, filenameWins: true },
+  { name: "Maui Jim", aliases: ["maui jim"], invRe: /^9\d{9}$/, scanned: true },
+  { name: "Marcolin", aliases: ["marcolin"], scanned: true,
+    note: "Marcolin-named files are sometimes Maui Jim — check the page header." },
+  { name: "Thea Pharma", aliases: ["thea"], invRe: /^\d{7}$/, scanned: true },
+  { name: "Essilor", aliases: ["essilor"], invRe: /^\d{6,9}$/, account: ACCT.essilor,
+    note: "Take the boxed Invoice number top-right, NOT the Delivery Number column." },
+  { name: "CooperVision", aliases: ["cooper"], invRe: /^\d{8}$/, zeroOk: true,
+    note: "Invoice prints as '111 XXXXXXXX' — keep the 8-digit part. $0.00 totals are legitimate." },
+  { name: "Bausch and Lomb", aliases: ["bausch"], zeroOk: true, account: ACCT.bausch,
+    note: "~75% are legitimate $0.00 warranty/stock invoices." },
+  { name: "Zeiss", aliases: ["carl zeiss", "zeiss"], invRe: /^\d{6}$/ },
+  { name: "Zeiss DR Private Label", aliases: ["zeiss (dr)", "dr private label (zeiss)"], invRe: /^\d{6}$/, filenameWins: true,
+    note: "A big DISCOUNT with a positive TOTAL is a 2nd-pair invoice, NOT a credit. Distinguished from regular Zeiss by FILENAME (shared template)." },
+  { name: "Marchon", aliases: ["marchon", "modern optical", "vsp vision"], invRe: /^9635\d{6}$/,
+    note: "Sold-To code = store (Cobble Hill 1531545); Payer 1533350 = billed-through. Modern Optical files are usually Marchon." },
+  { name: "Luxottica", aliases: ["luxottica"], invRe: /^\d{10}$/,
+    note: "RX Returns Credit Memos: trailing-minus total (337.47-) means NEGATIVE." },
+  { name: "Tura", aliases: ["tura"], invRe: /^(PSCM-\d{6}|\d{6,})$/,
+    note: "Credit Memos print POSITIVE totals — must be recorded negative." },
+  { name: "Kering Eyewear", aliases: ["kering"], eu: true },
+  { name: "Etnia Barcelona", aliases: ["etnia"], eu: true, note: "Sales Orders are not invoices — verify doc title." },
+  { name: "SHO Eyeworks", aliases: ["sho"], usd: true },
+  { name: "Safilo", aliases: ["safilo"], statement: true,
+    note: "Safilo sends monthly STATEMENTS — enter one row per listed document manually (add rows by editing the CSV, or run the Claude skill)." },
+  { name: "Johnson and Johnson Vision", aliases: ["johnson", "jnjvision"], invRe: /^\d{9}-\d{3}$/, account: ACCT.jnj,
+    note: "'Shipment Summary — not a financial invoice' is what the clinic files; recorded as invoice." },
+  { name: "Bellinger House", aliases: ["belinger", "bellinger"], invRe: /^\d{6}$/,
+    note: "If only page 3/3 is scanned, the amount appears unlabeled (e.g. '2175 CAD')." },
+  { name: "Europa Eyewear", aliases: ["europa"] },
+  { name: "20/20 Accessory Source", aliases: ["20 twenty", "20/20"] },
+  { name: "Alcon", aliases: ["alcon"] },
+  { name: "Nikon", aliases: ["nikon"] },
+  { name: "WestGroupe", aliases: ["westgroupe"] },
+  { name: "Alternative Eyewear", aliases: ["alternative"] },
+  { name: "Groupe Aspex", aliases: ["aspex"] },
+  { name: "Jonas Paul", aliases: ["jonas paul"] },
+  { name: "MacuMira", aliases: ["macumira"] },
+  { name: "Canoptec", aliases: ["canoptec"] },
+  { name: "Optiques Sher-Lab", aliases: ["sher-lab"] },
+  { name: "Precision Technology", aliases: ["precision"] },
+  { name: "RX Club", aliases: ["rx club"] },
+  { name: "Luminous Optical", aliases: ["luminous"] },
+];
+
+const CLINIC_MARKERS = {
+  "Cobble Hill": ["cobble hill", "cowichan bay"],
+  "Duncan": ["duncan"],
+  "Westhills": ["westhills", "langford"],
+  "Chemainus": ["chemainus"],
+  "Lake Cowichan": ["lake cowichan"],
+};
+
+/* ---------- PDF text extraction (line reconstruction) ---------- */
+async function pdfToLines(arrayBuffer, maxPages = 8) {
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const lines = [];
+  const nPages = Math.min(pdf.numPages, maxPages);
+  for (let p = 1; p <= nPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const rows = {};
+    for (const it of tc.items) {
+      if (!it.str.trim()) continue;
+      const y = Math.round(it.transform[5] / 4) * 4;
+      (rows[y] = rows[y] || []).push({ x: it.transform[4], s: it.str });
+    }
+    const ys = Object.keys(rows).map(Number).sort((a, b) => b - a);
+    for (const y of ys) {
+      const row = rows[y].sort((a, b) => a.x - b.x);
+      let line = "", lastEnd = null;
+      for (const cell of row) {
+        if (lastEnd !== null && cell.x - lastEnd > 12) line += "   ";
+        else if (line) line += " ";
+        line += cell.s;
+        lastEnd = cell.x + cell.s.length * 5;
+      }
+      lines.push(line);
+    }
+    lines.push("");
+  }
+  return lines;
+}
+
+/* ---------- Heuristics ---------- */
+const MONEY = /(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})(\s*-)?/;
+const MONEY_EU = /(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(\s*-)?/;
+
+function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+// Alias must appear as its own token, not embedded in a longer word —
+// stops "essilorluxottica" matching Essilor and "shown" matching SHO.
+function aliasInBody(alias, text) {
+  return new RegExp("(^|[^a-z0-9])" + escRe(alias) + "([^a-z0-9]|$)", "i").test(text);
+}
+
+function matchVendor(filename, text) {
+  const f = filename.toLowerCase(), t = text.toLowerCase();
+  const fileHits = [], bodyHits = [];
+  for (const v of VENDORS) {
+    for (const a of v.aliases) {
+      if (f.includes(a)) { fileHits.push([v, a.length]); break; }
+    }
+  }
+  for (const v of VENDORS) {
+    for (const a of v.aliases) {
+      // short aliases (<5 chars, e.g. "sho", "9635") are filename-only:
+      // too many false positives inside body text.
+      if (a.length >= 5 && aliasInBody(a, t)) { bodyHits.push([v, a.length]); break; }
+    }
+  }
+  const best = arr => arr.sort((x, y) => y[1] - x[1])[0]?.[0] || null;
+  const byFile = best(fileHits), byBody = best(bodyHits);
+  if (byFile && byFile.filenameWins) return { v: byFile, mismatch: false };
+  if (byFile && byBody && byFile !== byBody) {
+    // Keep the filename vendor when its aliases ALSO appear in the body —
+    // only treat as a misfile when the body clearly belongs to someone else.
+    const fileConfirmed = byFile.aliases.some(a => a.length >= 4 && aliasInBody(a, t));
+    if (fileConfirmed) return { v: byFile, mismatch: false };
+    return { v: byBody, mismatch: byFile.name };
+  }
+  return { v: byFile || byBody, mismatch: false };
+}
+
+function parseMoney(str, eu) {
+  const m = str.match(eu ? MONEY_EU : MONEY);
+  if (!m) return null;
+  let val = eu ? parseFloat(m[1].replace(/\./g, "").replace(",", "."))
+              : parseFloat(m[1].replace(/,/g, ""));
+  if (m[2]) val = -val;
+  return val;
+}
+
+// LAST money value on a line — totals are right-aligned, so on lines like
+// "HMC2 EC ( 28.90)   TOTAL  $ 50.70" the final amount is the total.
+function parseMoneyLast(str, eu) {
+  const re = new RegExp((eu ? MONEY_EU : MONEY).source, "g");
+  let m, last = null;
+  while ((m = re.exec(str)) !== null) last = m;
+  if (!last) return null;
+  let val = eu ? parseFloat(last[1].replace(/\./g, "").replace(",", "."))
+              : parseFloat(last[1].replace(/,/g, ""));
+  if (last[2]) val = -val;
+  return val;
+}
+
+function findTotal(lines, vendor) {
+  const eu = vendor && vendor.eu;
+  const moneyOnly = eu
+    ? /^\s*[$S]?\s*\d{1,3}(?:\.\d{3})*,\d{2}\s*-?\s*(CAD|USD|EUR)?\s*$/i
+    : /^\s*[$S]?\s*\d{1,3}(?:,\d{3})*\.\d{2}\s*-?\s*(CAD|USD|EUR)?\s*$/i;
+  let best = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], l = line.toLowerCase();
+    if (!/total|balance|amount due/.test(l)) continue;
+    if (/sub\s*-?\s*total/.test(l) && !/^\s*total/.test(l)) continue;
+    let val = parseMoneyLast(line, eu), src = line;
+    // Amount sometimes lands on an adjacent reconstructed row (column
+    // layouts split label and value): check the row above, then below.
+    if (val === null) {
+      for (const j of [i - 1, i + 1, i + 2]) {
+        if (lines[j] && moneyOnly.test(lines[j])) { val = parseMoney(lines[j], eu); src = line + " / " + lines[j].trim(); break; }
+      }
+    }
+    if (val !== null) best = { val, src: src.trim().slice(0, 90) };
+  }
+  return best;
+}
+
+function findLabeled(lines, labelRe, eu) {
+  for (const line of lines) if (labelRe.test(line.toLowerCase())) {
+    const v = parseMoney(line, eu);
+    if (v !== null) return v;
+  }
+  return null;
+}
+
+const LABEL_WORDS = /^(number|no|summary|detail|details|batch|total|date|invoice|credit|memo|statement|amount|balance|page)$/i;
+
+function findInvoiceNumber(lines, text, vendor) {
+  if (vendor && vendor.invRe) {
+    const core = vendor.invRe.source.replace(/^\^/, "").replace(/\$$/, "");
+    // Boundary-clean: hit must NOT be preceded by a digit or dash (rejects
+    // fragments of phone numbers like 250-7438899 and IDs like CA2507438899)
+    // and must not be followed by another digit.
+    const re = new RegExp("(^|[^\\d-])(" + core + ")(?=[^\\d]|$)", "g");
+    const hits = [...new Set([...text.matchAll(re)].map(m => m[2]))];
+    if (hits.length === 1) return { num: hits[0], sure: true };
+    if (hits.length > 1) {
+      for (const line of lines)
+        if (/invoice|credit note|memo/i.test(line))
+          for (const h of hits) if (line.includes(h)) return { num: h, sure: true };
+      return { num: hits[0], sure: false };
+    }
+    // OCR often inserts spaces mid-number ("INVOICE NO. 73674 6"): retry each
+    // invoice-labeled line with digit-group spaces collapsed.
+    const anchored = new RegExp("^(?:" + core + ")$");
+    for (const line of lines) {
+      if (!/invoice\s*no|invoice\s*number|invoice\s*#|invoiceno/i.test(line)) continue;
+      const digitRuns = line.replace(/(\d)[ ](?=\d)/g, "$1").match(/\d{4,}/g) || [];
+      for (const run of digitRuns) if (anchored.test(run)) return { num: run, sure: true };
+      // also try trimming one trailing digit (OCR sometimes appends noise)
+      for (const run of digitRuns) if (run.length > 4 && anchored.test(run.slice(0, -1)))
+        return { num: run.slice(0, -1), sure: false };
+    }
+    // Vendor has a known format but nothing matched: better blank than junk —
+    // do NOT fall through to the generic pattern for this vendor.
+    return null;
+  }
+  for (const line of lines) {
+    const m = line.match(/invoice\s*(?:no|number|#)?\s*[.:]?\s+([A-Z0-9][A-Z0-9\/-]{3,15})/i);
+    // Must contain at least 3 digits and not be a label word ("Number", "Summary"…)
+    if (m && !LABEL_WORDS.test(m[1]) && (m[1].match(/\d/g) || []).length >= 3)
+      return { num: m[1], sure: false };
+  }
+  return null;
+}
+
+// A numeric triple only counts as a date if some arrangement gives a real
+// calendar date with a plausible year — kills frame sizes ("53-16-140"),
+// Rx values ("1.75/170") and placeholders ("00/00/0000").
+function isRealDate(s) {
+  const m = s.match(/^(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})$/);
+  // Numeric-looking strings with inconsistent separators ("4-2.50") are
+  // Rx values, not dates — reject. Month-name formats pass through.
+  if (!m) return !/^[\d./-]+$/.test(s);
+  const parts = [Number(m[1]), Number(m[3]), Number(m[4])];
+  if (parts.some(p => p === 0)) return false;
+  const yearOk = y => (y >= 2020 && y <= 2039) || (y >= 20 && y <= 39 && y < 100);
+  const dm = (d, mo) => d >= 1 && d <= 31 && mo >= 1 && mo <= 12;
+  const [a, b, c] = parts;
+  return (yearOk(c) && (dm(a, b) || dm(b, a))) || (yearOk(a) && dm(c, b));
+}
+
+function findDates(text) {
+  const pats = [
+    /\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b/g,
+    /\b\d{1,2}\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[a-z]*\s+\d{2,4}\b/gi,
+    /\b\d{1,2}[-](?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[a-z]*[-]\d{2,4}\b/gi,
+    /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}\b/gi,
+  ];
+  const found = [];
+  for (const p of pats)
+    for (const m of text.match(p) || [])
+      if (!found.includes(m) && isRealDate(m)) found.push(m);
+  return found;
+}
+
+function detectWrongClinic(text, clinic) {
+  const t = text.toLowerCase();
+  for (const [name, markers] of Object.entries(CLINIC_MARKERS)) {
+    if (name === clinic) continue;
+    if (markers.some(m => t.includes(m)) &&
+        !(CLINIC_MARKERS[clinic] || []).some(m => t.includes(m)))
+      return name;
+  }
+  return null;
+}
+
+/* ---------- Per-file processing ---------- */
+async function processFile(file, clinic) {
+  const rec = { file: file.name, vendor: "", invoice_number: "", date_in: "", date_out: "",
+    account: "", subtotal: "", discount: "", handling: "", total: "", currency: "CAD",
+    doc_type: "invoice", notes: [], status: "review" };
+  let lines;
+  try { lines = await pdfToLines(await file.arrayBuffer()); }
+  catch (e) { rec.notes.push("Could not read PDF: " + e.message); rec.status = "scanned"; return rec; }
+
+  const text = lines.join("\n");
+  const alnum = (text.match(/[a-zA-Z0-9]/g) || []).length;
+  const vm = matchVendor(file.name, text);
+  const vendor = vm.v;
+  let vendorMismatch = false;
+  if (vendor) {
+    rec.vendor = vendor.name;
+    if (vendor.usd) rec.currency = "USD";
+    if (vendor.note) rec.notes.push(vendor.note);
+    if (vm.mismatch) {
+      vendorMismatch = true;
+      rec.notes.unshift(`Filename says ${vm.mismatch} but document body reads as ${vendor.name} — verify vendor.`);
+    }
+  }
+
+  if (alnum < 120 || (vendor && vendor.scanned)) {
+    rec.status = "scanned";
+    rec.notes.unshift(alnum < 120
+      ? "Scanned PDF — no readable text layer. Open the PDF and enter values manually."
+      : "Scanned vendor — embedded text unreliable. Open the PDF and verify every value manually.");
+    // still attempt a best-effort fill for convenience (never trusted)
+  }
+  if (vendor && vendor.statement && /statement|list of documents|account balance/i.test(text)) {
+    rec.status = "review"; rec.doc_type = "statement";
+    rec.notes.unshift("STATEMENT: enter one row per listed document (this tool records only one).");
+  }
+
+  const isCredit = /credit\s*(memo|note)|rx\s+credit|returns\s+credit/i.test(text);
+  const isPacking = /packing\s*(list|slip)|delivery\s*note/i.test(text) && !/invoice total/i.test(text);
+  if (isPacking && !/shipment summary/i.test(text)) {
+    rec.doc_type = "packing_slip";
+    rec.notes.push("Looks like a packing slip — usually no total; confirm before export.");
+    rec.status = "review";
+  }
+
+  const eu = vendor && vendor.eu;
+  const inv = findInvoiceNumber(lines, text, vendor);
+  if (inv) rec.invoice_number = inv.num;
+
+  const tot = findTotal(lines, vendor);
+  if (tot) {
+    rec.total = tot.val;
+    rec.subtotal = findLabeled(lines, /sub\s*-?\s*total/, eu) ?? "";
+    rec.discount = findLabeled(lines, /discount/, eu) ?? "";
+    if (rec.discount !== "" && rec.discount < 0) rec.discount = Math.abs(rec.discount);
+    rec.handling = findLabeled(lines, /handling|freight|postage|shipping/, eu) ?? "";
+    // Sanity: handling fees are small — a "handling" larger than the total
+    // (and than $60) is almost certainly a mis-grabbed line. Same for
+    // discount exceeding subtotal.
+    const absTot = Math.abs(rec.total);
+    if (rec.handling !== "" && rec.handling > Math.max(60, absTot)) {
+      rec.notes.push(`Ignored implausible handling value ${rec.handling} — check the PDF.`); rec.handling = "";
+    }
+    if (rec.subtotal !== "" && rec.discount !== "" && rec.discount > rec.subtotal * 1.05) {
+      rec.notes.push(`Ignored implausible discount ${rec.discount} > subtotal — check the PDF.`); rec.discount = "";
+    }
+    if (isCredit) {
+      rec.doc_type = "credit";
+      if (rec.total > 0) { rec.total = -rec.total; rec.notes.push("Credit memo — total recorded negative (printed positive on page)."); }
+    }
+  }
+
+  const dates = findDates(text);
+  if (dates.length) { rec.date_in = dates[0]; rec.date_out = dates[1] || ""; }
+
+  if (vendor && vendor.account && text.includes(vendor.account)) rec.account = vendor.account;
+
+  const wrong = detectWrongClinic(text, clinic);
+  if (wrong) { rec.notes.unshift("POSSIBLE WRONG CLINIC — text mentions " + wrong + "."); rec.status = "review"; }
+
+  // Math cross-check: when subtotal/discount/handling/total all present,
+  // subtotal − discount + handling should equal total (±2¢, GST tolerated
+  // by comparing both with and without a found tax line).
+  let mathBad = false;
+  if (rec.subtotal !== "" && rec.total !== "") {
+    const sub = +rec.subtotal, dis = +(rec.discount || 0), han = +(rec.handling || 0), tt = +rec.total;
+    const tax = findLabeled(lines, /gst|hst|pst|tax/, eu) || 0;
+    const exp = sub - dis + han;
+    if (Math.abs(exp - Math.abs(tt)) > 0.02 && Math.abs(exp + tax - Math.abs(tt)) > 0.02) {
+      mathBad = true;
+      rec.notes.push(`Math check failed: ${sub} − ${dis} + ${han} ≠ ${tt} — verify amounts against the PDF.`);
+    }
+  }
+
+  if (rec.status !== "scanned" && rec.doc_type !== "statement" && !isPacking && !wrong) {
+    const invOk = inv && (inv.sure || !vendor || !vendor.invRe);
+    const totOk = tot !== null && (tot.val !== 0 || (vendor && vendor.zeroOk));
+    rec.status = (invOk && totOk && dates.length && !mathBad && !vendorMismatch) ? "auto" : "review";
+    if (!tot) rec.notes.push("No labeled TOTAL found — enter manually.");
+    else if (tot.val === 0 && !(vendor && vendor.zeroOk)) rec.notes.push("$0.00 total — confirm it's a genuine zero invoice.");
+    if (!invOk) rec.notes.push("Invoice # uncertain — verify against the PDF.");
+  } else if (rec.status === "scanned" && !wrong) {
+    // Math-validated promotion: scanned vendors (Hoya…) print subtotal /
+    // discount / handling / total. If the embedded OCR text yields ALL four,
+    // the identity subtotal − discount + handling = total holds to the cent,
+    // AND the invoice # matches the vendor's exact format, corrupted OCR is
+    // effectively impossible — safe to auto-record.
+    const allMoney = rec.subtotal !== "" && rec.discount !== "" && rec.handling !== "" && rec.total !== "";
+    const mathExact = allMoney &&
+      Math.abs((+rec.subtotal - +rec.discount + +rec.handling) - Math.abs(+rec.total)) <= 0.02;
+    if (mathExact && inv && inv.sure && !vendorMismatch) {
+      rec.status = "auto";
+      rec.notes = rec.notes.filter(n => !/embedded text unreliable/i.test(n));
+      rec.notes.push("Auto-validated: subtotal − discount + handling = total and invoice # matches vendor format.");
+    }
+  }
+  return rec;
+}
+
+/* ---------- UI ---------- */
+const drop = document.getElementById("drop"), fileInput = document.getElementById("fileInput");
+const progress = document.getElementById("progress");
+let records = [];
+
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("hover"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("hover"));
+drop.addEventListener("drop", async e => {
+  e.preventDefault(); drop.classList.remove("hover");
+  // CRITICAL: DataTransferItemList is only valid synchronously — capture
+  // handles, entries AND plain files all BEFORE the first await.
+  const handlePromises = [], entries = [], plainFiles = [];
+  let itemCount = 0;
+  if (e.dataTransfer.items) {
+    for (const item of e.dataTransfer.items) {
+      if (item.kind !== "file") continue;
+      itemCount++;
+      // Modern API (Chrome/Edge) — most reliable for folder drops.
+      if (item.getAsFileSystemHandle)
+        handlePromises.push(item.getAsFileSystemHandle().catch(() => null));
+      // Legacy API (all browsers).
+      const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+      if (entry) entries.push(entry);
+      const f = item.getAsFile ? item.getAsFile() : null;
+      if (f) plainFiles.push(f);
+    }
+  }
+  const errors = [];
+  let files = [];
+
+  // Strategy 1: File System Access handles.
+  const handles = (await Promise.all(handlePromises)).filter(Boolean);
+  const walkHandle = async h => {
+    try {
+      if (h.kind === "file") {
+        const f = await h.getFile();
+        if (/\.pdf$/i.test(f.name)) files.push(f);
+      } else if (h.kind === "directory" && !h.name.startsWith(".")) {
+        for await (const child of h.values()) await walkHandle(child);
+      }
+    } catch (err) { errors.push((h.name || "?") + ": " + (err.name || err)); }
+  };
+  for (const h of handles) await walkHandle(h);
+
+  // Strategy 2: legacy directory entries.
+  if (!files.length && entries.length) {
+    const walk = async entry => {
+      if (entry.isFile) {
+        await new Promise(res => entry.file(
+          f => { if (/\.pdf$/i.test(f.name)) files.push(f); res(); },
+          err => { errors.push(entry.name + ": " + (err && err.name || "read error")); res(); }));
+      } else if (entry.isDirectory && !entry.name.startsWith(".")) {
+        const reader = entry.createReader();
+        let batch;
+        do {
+          batch = await new Promise(res => reader.readEntries(res,
+            err => { errors.push(entry.name + ": " + (err && err.name || "dir error")); res([]); }));
+          for (const en of batch) await walk(en);
+        } while (batch.length);
+      }
+    };
+    for (const entry of entries) await walk(entry);
+  }
+
+  // Strategy 3: plain file drops.
+  if (!files.length) files = plainFiles.filter(f => /\.pdf$/i.test(f.name));
+  if (!files.length && e.dataTransfer.files)
+    for (const f of e.dataTransfer.files) if (/\.pdf$/i.test(f.name)) files.push(f);
+
+  if (files.length) { run(files); return; }
+  // Diagnostic message so failures are debuggable, not mysterious.
+  let msg = `No PDFs found in the drop (${itemCount} item${itemCount === 1 ? "" : "s"}, ` +
+    `${handles.length} handle${handles.length === 1 ? "" : "s"}, ${entries.length} entr${entries.length === 1 ? "y" : "ies"}`;
+  if (errors.length) msg += `; errors: ${errors.slice(0, 3).join(", ")}`;
+  msg += "). If the folder lives in OneDrive/iCloud, make sure files are downloaded (\"Always keep on this device\"), or click the box to choose files instead.";
+  progress.textContent = msg;
+});
+fileInput.addEventListener("change", () => {
+  const files = [...fileInput.files].filter(f => /\.pdf$/i.test(f.name));
+  if (files.length) run(files);
+});
+
+let srcFiles = [];    // File objects aligned with records[] for preview rendering
+const fileMaps = {};  // workspaceId → {filename → File}; per-workspace so two
+                      // months with identically named PDFs never cross previews
+
+function getFileMap() { return fileMaps[activeWsId] || (fileMaps[activeWsId] = {}); }
+function rebuildSrcFiles() { const m = getFileMap(); srcFiles = records.map(r => m[r.file]); }
+
+// ADDITIVE: new filenames are extracted and appended; filenames already in the
+// table are only re-attached for previews — existing edits are never touched.
+async function run(files) {
+  const clinic = document.getElementById("clinic").value;
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  let added = 0, reattached = 0;
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const known = records.some(r => r.file === f.name);
+    getFileMap()[f.name] = f;
+    if (known) { reattached++; continue; }
+    progress.textContent = `Reading ${i + 1} / ${files.length}: ${f.name}`;
+    records.push(await processFile(f, clinic));
+    added++;
+  }
+  rebuildSrcFiles();
+  progress.textContent = `Done — ${added} invoice${added === 1 ? "" : "s"} added` +
+    (reattached ? `, ${reattached} re-attached for preview (existing rows and edits kept)` : "") + ".";
+  render();
+  document.getElementById("cntInv").textContent = `(${records.length})`;
+  if (stmtLines.length) runMatch();
+  renderThumbnails();   // async, fills in as they complete
+  commit();
+  saveState();
+}
+
+/* ---------- Invoice preview (thumbnails + zoom viewer) ---------- */
+async function renderPage(page, scale) {
+  const vp = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+  return canvas;
+}
+
+async function renderThumbnails() {
+  for (let i = 0; i < records.length; i++) {
+    const img = document.querySelector(`img.thumb[data-i="${i}"]`);
+    if (!img || !srcFiles[i] || img.src) continue;
+    try {
+      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await srcFiles[i].arrayBuffer()) }).promise;
+      const page = await pdf.getPage(1);
+      const scale = 44 / page.getViewport({ scale: 1 }).width;
+      img.src = (await renderPage(page, scale * 2)).toDataURL();  // 2x for sharpness
+      pdf.destroy();
+    } catch (e) { img.alt = "×"; }
+  }
+}
+
+let viewerScale = 1, viewerIdx = null;
+const viewer = document.getElementById("viewer");
+
+async function openViewer(i) {
+  if (!srcFiles[i]) {
+    progress.textContent = "No PDF attached for this row (restored session) — drag the invoice folder in again to re-enable previews. Your edits are kept.";
+    return;
+  }
+  viewerIdx = i;
+  document.getElementById("viewerTitle").textContent = srcFiles[i].name;
+  viewer.classList.add("open");
+  await drawViewer();
+}
+
+// Places an invisible, selectable text layer over the canvas using the PDF's
+// embedded text (native OR a scanner's OCR layer) so values can be copied.
+async function buildTextLayer(page, viewport, layerDiv) {
+  const tc = await page.getTextContent();
+  if (!tc.items.length) return false;
+  try {
+    // pdf.js built-in (v3): best glyph positioning.
+    const task = pdfjsLib.renderTextLayer({
+      textContentSource: tc, textContent: tc, container: layerDiv, viewport });
+    if (task && task.promise) await task.promise;
+    return true;
+  } catch (e) {
+    // Manual fallback: approximate span placement — still copyable.
+    for (const it of tc.items) {
+      if (!it.str.trim()) continue;
+      const tx = pdfjsLib.Util.transform(viewport.transform, it.transform);
+      const fh = Math.hypot(tx[2], tx[3]);
+      const span = document.createElement("span");
+      span.textContent = it.str;
+      span.style.left = tx[4] + "px";
+      span.style.top = (tx[5] - fh) + "px";
+      span.style.fontSize = fh + "px";
+      span.style.fontFamily = "sans-serif";
+      layerDiv.appendChild(span);
+    }
+    return true;
+  }
+}
+
+async function drawViewer() {
+  const holder = document.getElementById("viewerPages");
+  holder.innerHTML = "<div style='color:#cdd6ea;padding:12px'>Rendering…</div>";
+  try {
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await srcFiles[viewerIdx].arrayBuffer()) }).promise;
+    holder.innerHTML = "";
+    const n = Math.min(pdf.numPages, 8);
+    let anyText = false;
+    for (let p = 1; p <= n; p++) {
+      const page = await pdf.getPage(p);
+      // Fit page to viewer width, then apply the zoom multiplier.
+      const base = (holder.clientWidth - 32) / page.getViewport({ scale: 1 }).width;
+      const vp = page.getViewport({ scale: base * viewerScale });
+      const wrap = document.createElement("div");
+      wrap.className = "pageWrap";
+      wrap.style.width = vp.width + "px";
+      wrap.style.height = vp.height + "px";
+      const canvas = document.createElement("canvas");
+      canvas.width = vp.width; canvas.height = vp.height;
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+      wrap.appendChild(canvas);
+      const layer = document.createElement("div");
+      layer.className = "textLayer";
+      wrap.appendChild(layer);
+      if (await buildTextLayer(page, vp, layer)) anyText = true;
+      holder.appendChild(wrap);
+    }
+    document.getElementById("viewerHint").textContent = anyText
+      ? "Text is selectable — drag to copy values"
+      : "No text layer in this PDF (image-only scan) — nothing to copy";
+    if (pdf.numPages > n) {
+      const d = document.createElement("div");
+      d.style.cssText = "color:#cdd6ea;text-align:center;padding:6px";
+      d.textContent = `(${pdf.numPages - n} more pages not shown)`;
+      holder.appendChild(d);
+    }
+    pdf.destroy();
+  } catch (e) { holder.innerHTML = "<div style='color:#f8c'>Could not render: " + e.message + "</div>"; }
+}
+
+document.querySelector("#tbl tbody").addEventListener("click", e => {
+  if (e.target.classList.contains("thumb")) openViewer(Number(e.target.dataset.i));
+});
+document.getElementById("viewerClose").addEventListener("click", () => viewer.classList.remove("open"));
+viewer.addEventListener("click", e => { if (e.target === viewer) viewer.classList.remove("open"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") viewer.classList.remove("open"); });
+document.getElementById("viewerZoomIn").addEventListener("click", () => { viewerScale = Math.min(3, viewerScale + 0.3); drawViewer(); });
+document.getElementById("viewerZoomOut").addEventListener("click", () => { viewerScale = Math.max(0.6, viewerScale - 0.3); drawViewer(); });
+
+const STATUS_LABELS = { auto: "AUTO", review: "REVIEW", scanned: "MANUAL", verified: "VERIFIED" };
+
+// Flags same-vendor + same-invoice-number pairs (r.dupOf = filename of the
+// first occurrence). Recomputed on every render so edits/deletes update it.
+function computeDups() {
+  const seen = new Map();
+  records.forEach((r, i) => {
+    r.dupOf = null;
+    const key = String(r.vendor || "").toLowerCase().trim() + "|" +
+      String(r.invoice_number || "").replace(/\D/g, "").replace(/^0+/, "");
+    if (!key.split("|")[1]) return;
+    if (seen.has(key)) r.dupOf = records[seen.get(key)].file;
+    else seen.set(key, i);
+  });
+}
+
+function render() {
+  computeDups();
+  const tbody = document.querySelector("#tbl tbody");
+  tbody.innerHTML = "";
+  const fields = ["vendor","invoice_number","date_in","date_out","account","subtotal","discount","handling","total","currency","doc_type"];
+  records.forEach((r, idx) => {
+    const tr = document.createElement("tr");
+    tr.className = (r.status === "auto" || r.status === "verified") ? "" : r.status;
+    const chip = `<select class="status ${r.status}" data-i="${idx}" data-f="status" title="Change status (mark VERIFIED once reviewed)">` +
+      Object.keys(STATUS_LABELS).map(s => `<option value="${s}" ${s === r.status ? "selected" : ""}>${STATUS_LABELS[s]}</option>`).join("") +
+      `</select>` +
+      (r.dupOf ? `<span class="dupbadge" title="Possible duplicate: same vendor + invoice # as ${r.dupOf}">2×</span>` : "");
+    tr.innerHTML = `<td>${matchMarker(r.matchState, "inv", idx)}</td><td>${chip}</td>` +
+      `<td><img class="thumb" data-i="${idx}" title="Click to view invoice"></td>` +
+      `<td class="filecol" title="${r.file}">${r.file}</td>` +
+      fields.map(f => `<td><input data-i="${idx}" data-f="${f}" value="${String(r[f] ?? "").replace(/"/g, "&quot;")}"></td>`).join("") +
+      `<td class="note-cell"><input data-i="${idx}" data-f="notes" value="${(Array.isArray(r.notes) ? r.notes.join(" | ") : r.notes || "").replace(/"/g, "&quot;")}"></td>` +
+      `<td><span class="delx" data-del="${idx}" title="Delete this row (undo with Ctrl+Z)">✕</span></td>`;
+    tbody.appendChild(tr);
+  });
+  updateSummary();
+  document.getElementById("results").style.display = "block";
+  document.getElementById("tableWrap").style.display = "block";
+  document.getElementById("filterBar").style.display = "flex";
+  renderFilterBar();
+  applyFilter();
+}
+
+/* ---------- Filtering (per tab) ---------- */
+const FILTER_SETS = {
+  tableWrap: [["all","All"],["auto","Auto"],["review","Review"],["scanned","Manual"],["verified","Verified"],
+              ["dup","Duplicates"],["matched","Matched"],["unmatched","Unmatched"]],
+  stmtWrap:  [["all","All"],["matched","Matched"],["amt","Mismatch"],["missing","Missing"]],
+  reconWrap: [["all","All"],["mism","Mismatches"],["missing","Missing invoices"],["nostmt","Not on statement"]],
+};
+const filters = { tableWrap: "all", stmtWrap: "all", reconWrap: "all" };
+let activeTab = "tableWrap";
+
+function renderFilterBar() {
+  document.getElementById("filterBar").innerHTML = FILTER_SETS[activeTab].map(([k, l]) =>
+    `<button class="fchip ${filters[activeTab] === k ? "active" : ""}" data-filt="${k}">${l}</button>`).join("");
+}
+
+function applyFilter() {
+  // Invoices tab
+  const fi = filters.tableWrap;
+  document.querySelectorAll("#tbl tbody tr").forEach((tr, i) => {
+    const r = records[i];
+    if (!r) { tr.style.display = ""; return; }
+    let show = true;
+    if (fi === "dup") show = !!r.dupOf;
+    else if (fi === "matched") show = r.matchState === "ok";
+    else if (fi === "unmatched") show = stmtLines.length > 0 && r.matchState !== "ok";
+    else if (fi !== "all") show = r.status === fi;
+    tr.style.display = show ? "" : "none";
+  });
+  // Statement tab
+  const fs = filters.stmtWrap;
+  document.querySelectorAll("#stmtTbl tbody tr").forEach((tr, i) => {
+    const s = stmtLines[i];
+    if (!s) { tr.style.display = ""; return; }
+    const show = fs === "all" || (fs === "matched" ? s.matchState === "ok" : s.matchState === fs);
+    tr.style.display = show ? "" : "none";
+  });
+  // Reconcile tab (whole sections)
+  const fr = filters.reconWrap;
+  document.querySelectorAll("#reconWrap .rblock").forEach(b => {
+    b.style.display = (fr === "all" || b.dataset.sec === fr) ? "" : "none";
+  });
+}
+
+document.getElementById("filterBar").addEventListener("click", e => {
+  const chip = e.target.closest(".fchip");
+  if (!chip) return;
+  filters[activeTab] = chip.dataset.filt;
+  renderFilterBar();
+  applyFilter();
+});
+
+function updateSummary() {
+  const counts = { auto: 0, review: 0, scanned: 0, verified: 0 };
+  records.forEach(r => { if (r.status in counts) counts[r.status]++; });
+  const dups = records.filter(r => r.dupOf).length;
+  const net = records.reduce((s, r) => s + (parseFloat(r.total) || 0), 0);
+  const filled = records.filter(r => r.total !== "" && r.total !== null && !isNaN(parseFloat(r.total))).length;
+  let h =
+    `<span class="pill ok">${counts.auto} auto</span>` +
+    (counts.verified ? `<span class="pill ok">${counts.verified} verified</span>` : "") +
+    `<span class="pill warn">${counts.review} review</span>` +
+    `<span class="pill err">${counts.scanned} manual</span>` +
+    (dups ? `<span class="pill err">${dups} possible duplicate${dups === 1 ? "" : "s"}</span>` : "") +
+    `<span class="pill net">Net so far: $${net.toFixed(2)} (${filled}/${records.length} totals entered)</span>`;
+  if (stmtLines.length) {
+    const matched = stmtLines.filter(s => s.matchState === "ok").length;
+    const missing = stmtLines.filter(s => s.matchState === "missing").length;
+    const amt = stmtLines.filter(s => s.matchState === "amt").length;
+    const missingDue = stmtLines.filter(s => s.matchState === "missing").reduce((a, s) => a + s.totalDue, 0);
+    h += `<span class="pill ok">${matched}/${stmtLines.length} statement lines matched</span>`;
+    if (amt) h += `<span class="pill warn">${amt} amount mismatch${amt === 1 ? "" : "es"}</span>`;
+    if (missing) h += `<span class="pill err">${missing} missing invoice${missing === 1 ? "" : "s"} ($${missingDue.toFixed(2)})</span>`;
+  }
+  document.getElementById("summary").innerHTML = h;
+}
+
+// Single delegated listener: keeps records in sync with edits and refreshes
+// the Net figure + reconciliation live as values are typed.
+document.querySelector("#tbl tbody").addEventListener("input", e => {
+  const i = e.target.dataset.i, f = e.target.dataset.f;
+  if (i === undefined) return;
+  records[i][f] = f === "notes" ? e.target.value.split(" | ") : e.target.value;
+  if (f === "status") {
+    // Restyle in place (no full re-render, so nothing loses focus).
+    const r = records[i], tr = e.target.closest("tr");
+    e.target.className = "status " + r.status;
+    tr.className = (r.status === "auto" || r.status === "verified") ? "" : r.status;
+    updateSummary(); applyFilter();
+  }
+  if (f === "total") updateSummary();
+  if (f === "invoice_number" || f === "vendor") { computeDups(); refreshDupBadges(); }
+  if ((f === "total" || f === "invoice_number") && stmtLines.length) runMatch(true);
+  scheduleCommit();   // coalesces a typing burst into one undo step + autosaves
+});
+
+function refreshDupBadges() {
+  document.querySelectorAll("#tbl tbody tr").forEach((tr, i) => {
+    const r = records[i];
+    if (!r) return;
+    const cell = tr.cells[1];
+    let badge = cell.querySelector(".dupbadge");
+    if (r.dupOf && !badge) {
+      badge = document.createElement("span");
+      badge.className = "dupbadge"; badge.textContent = "2×";
+      cell.appendChild(badge);
+    }
+    if (badge) {
+      badge.style.display = r.dupOf ? "" : "none";
+      if (r.dupOf) badge.title = "Possible duplicate: same vendor + invoice # as " + r.dupOf;
+    }
+  });
+}
+// Row delete (✕) — no confirm needed: Ctrl+Z restores it.
+document.querySelector("#tbl tbody").addEventListener("click", e => {
+  const del = e.target.closest(".delx");
+  if (!del) return;
+  const i = Number(del.dataset.del);
+  const gone = records.splice(i, 1)[0];
+  rebuildSrcFiles();
+  render();
+  document.getElementById("cntInv").textContent = `(${records.length})`;
+  if (stmtLines.length) runMatch(); else updateSummary();
+  renderThumbnails();
+  progress.textContent = `Deleted row for ${gone ? gone.file : "?"} — Undo (Ctrl+Z) to restore.`;
+  commit();
+  saveState();
+});
+document.getElementById("clinic").addEventListener("change", () => saveState());
+document.getElementById("month").addEventListener("input", () => saveState());
+
+/* ---------- Eye Recommend statement reconciliation ---------- */
+let stmtLines = [], stmtName = "";
+
+const normInv = s => String(s || "").replace(/\D/g, "").replace(/^0+/, "");
+
+// Parses the ER "Detail Statement": per-supplier sections, item rows of
+// "INVOICE#  YYYY-MM-DD  Net 30  1 of 1  <10 money columns>".
+// The statement's embedded font drops ligatures ("SaĮlo", "Luxoƫca") — map
+// the common corruptions back for display.
+function cleanLig(s) {
+  return s.replace(/Ɵ/g, "ti").replace(/ƫ/g, "tti").replace(/Ʃ/g, "tt")
+          .replace(/Į/g, "fi").replace(/ĸ/g, "ffi").replace(/Ĺ/g, "ffl");
+}
+
+function parseStatement(lines) {
+  const out = [], warnings = [];
+  let supplier = "";
+  const supRe = /^\s{0,10}(\d{3,5})\s{2,}(\S.*?)\s*$/;
+  // Item rows are anchored by the YYYY-MM-DD invoice date; everything before
+  // it is the invoice number/label (may contain spaces: "Aspex 2025 Rebate").
+  const rowRe = /^\s{0,40}(\S.*?)\s+(\d{4}-\d{2}-\d{2})\s+(.*)$/;
+  const moneyRe = /-?\d{1,3}(?:,\d{3})*\.\d{2}/g;
+  for (const line of lines) {
+    if (/Totals for/i.test(line) || /Name\/Notes/i.test(line)) continue;
+    const sm = line.match(supRe);
+    if (sm && !/\d{4}-\d{2}-\d{2}/.test(line) && !/^\s*\d+\s*-\s/.test(line)) {
+      // Supplier header (code + name); guard: no date on the line.
+      supplier = cleanLig(sm[2]);
+      continue;
+    }
+    const rm = line.match(rowRe);
+    if (!rm) continue;
+    const nums = (rm[3].match(moneyRe) || []).map(n => parseFloat(n.replace(/,/g, "")));
+    if (nums.length < 2) { warnings.push("Unparsed row: " + line.trim().slice(0, 60)); continue; }
+    out.push({
+      supplier, inv: cleanLig(rm[1].trim()), date: rm[2],
+      gross: nums[0],
+      erDisc: nums.length >= 10 ? nums[2] : "",
+      totalDue: nums[nums.length - 1],
+      matchState: "missing", matchIdx: null,
+    });
+  }
+  return { lines: out, warnings };
+}
+
+// Match key: digits-only invoice number. Amount confirms against Gross OR
+// Total Due (ER applies the buying-group discount on the statement, so the
+// vendor invoice usually equals Gross, not Total Due).
+function runMatch(rerenderOnly) {
+  const byInv = new Map();
+  stmtLines.forEach((s, i) => {
+    s.matchState = "missing"; s.matchIdx = null;
+    const k = normInv(s.inv);
+    if (k) (byInv.get(k) || byInv.set(k, []).get(k)).push(i);
+  });
+  records.forEach((r, ri) => {
+    r.matchState = stmtLines.length ? "none" : undefined; r.matchRef = null;
+    const k = normInv(r.invoice_number);
+    if (!k || !byInv.has(k)) return;
+    const t = parseFloat(r.total);
+    const cands = byInv.get(k);
+    // Prefer an amount-confirmed candidate; else take the first number-match.
+    let pick = cands.find(i => {
+      const s = stmtLines[i];
+      return !isNaN(t) && (Math.abs(Math.abs(t) - Math.abs(s.gross)) <= 0.02 ||
+                           Math.abs(Math.abs(t) - Math.abs(s.totalDue)) <= 0.02);
+    });
+    const amountOk = pick !== undefined;
+    if (pick === undefined) pick = cands.find(i => stmtLines[i].matchState === "missing");
+    if (pick === undefined) return;
+    const s = stmtLines[pick];
+    r.matchState = amountOk ? "ok" : "amt";
+    r.matchRef = pick;
+    s.matchState = amountOk ? "ok" : "amt";
+    s.matchIdx = ri;
+  });
+  renderStatement();
+  renderReconcile();
+  refreshInvMarkers();
+  updateSummary();
+  applyFilter();
+  document.getElementById("printBtn").style.display = stmtLines.length ? "inline-block" : "none";
+}
+
+function matchMarker(state, side, idx) {
+  if (state === undefined) return "";
+  const sym = { ok: "✓", amt: "⚠", missing: "✗", none: "○" }[state] || "";
+  const title = { ok: "Matched — click to jump to partner row", amt: "Invoice # matched but amounts differ",
+    missing: "On statement, no invoice in folder", none: "Not on statement (direct-billed vendor?)" }[state];
+  return `<span class="mk ${state}" data-side="${side}" data-idx="${idx}" title="${title}">${sym}</span>`;
+}
+
+function refreshInvMarkers() {
+  document.querySelectorAll("#tbl tbody tr").forEach((tr, i) => {
+    if (records[i]) tr.cells[0].innerHTML = matchMarker(records[i].matchState, "inv", i);
+  });
+}
+
+function renderStatement() {
+  const tbody = document.querySelector("#stmtTbl tbody");
+  tbody.innerHTML = "";
+  const fmt = v => v === "" || v === null || isNaN(v) ? "" : "$" + Number(v).toFixed(2);
+  stmtLines.forEach((s, i) => {
+    const tr = document.createElement("tr");
+    if (s.matchState === "missing") tr.className = "scanned";
+    else if (s.matchState === "amt") tr.className = "review";
+    tr.innerHTML = `<td>${matchMarker(s.matchState, "stmt", i)}</td><td>${s.supplier}</td>` +
+      `<td>${s.inv}</td><td>${s.date}</td><td>${fmt(s.gross)}</td><td>${fmt(s.erDisc)}</td><td>${fmt(s.totalDue)}</td>`;
+    tbody.appendChild(tr);
+  });
+  document.getElementById("cntStmt").textContent = stmtLines.length ? `(${stmtLines.length})` : "";
+}
+
+function renderReconcile() {
+  const holder = document.getElementById("reconWrap");
+  if (!stmtLines.length) { holder.innerHTML = ""; return; }
+  const fmt = v => isNaN(v) || v === "" ? "—" : "$" + Number(v).toFixed(2);
+  const mism = records.map((r, i) => [r, i]).filter(([r]) => r.matchState === "amt");
+  const missing = stmtLines.filter(s => s.matchState === "missing");
+  const noStmt = records.map((r, i) => [r, i]).filter(([r]) => r.matchState === "none");
+  let h = `<div class="rblock" data-sec="mism"><div class="rsec">Amount mismatches (${mism.length}) <small>— invoice # found on both sides, values disagree</small></div>`;
+  h += `<table><thead><tr><th>File</th><th>Vendor</th><th>Invoice #</th><th>Your total</th><th>Stmt gross</th><th>Stmt total due</th></tr></thead><tbody>`;
+  for (const [r, i] of mism) {
+    const s = stmtLines[r.matchRef];
+    h += `<tr class="review"><td>${r.file}</td><td>${r.vendor}</td><td>${r.invoice_number}</td>` +
+         `<td><b>${fmt(parseFloat(r.total))}</b></td><td>${fmt(s.gross)}</td><td>${fmt(s.totalDue)}</td></tr>`;
+  }
+  if (!mism.length) h += `<tr><td colspan="6" style="color:#1e7a3c">None</td></tr>`;
+  h += `</tbody></table></div>`;
+  h += `<div class="rblock" data-sec="missing"><div class="rsec">Missing invoices (${missing.length}) <small>— billed on the ER statement but no matching invoice in your folder</small></div>`;
+  h += `<table><thead><tr><th>Supplier</th><th>Invoice #</th><th>Date</th><th>Gross</th><th>Total due</th></tr></thead><tbody>`;
+  for (const s of missing)
+    h += `<tr class="scanned"><td>${s.supplier}</td><td>${s.inv}</td><td>${s.date}</td><td>${fmt(s.gross)}</td><td>${fmt(s.totalDue)}</td></tr>`;
+  if (!missing.length) h += `<tr><td colspan="5" style="color:#1e7a3c">None</td></tr>`;
+  h += `</tbody></table></div>`;
+  h += `<div class="rblock" data-sec="nostmt"><div class="rsec">Not on statement (${noStmt.length}) <small>— extracted from folder, absent from statement (direct-billed vendors are normal here)</small></div>`;
+  h += `<table><thead><tr><th>File</th><th>Vendor</th><th>Invoice #</th><th>Total</th></tr></thead><tbody>`;
+  for (const [r] of noStmt)
+    h += `<tr><td>${r.file}</td><td>${r.vendor}</td><td>${r.invoice_number}</td><td>${fmt(parseFloat(r.total))}</td></tr>`;
+  if (!noStmt.length) h += `<tr><td colspan="4">None</td></tr>`;
+  h += `</tbody></table></div>`;
+  holder.innerHTML = h;
+  const actions = mism.length + missing.length;
+  document.getElementById("cntRecon").textContent = `(${actions})`;
+}
+
+/* Tab switching + click-to-jump */
+document.getElementById("tabBar").addEventListener("click", e => {
+  const btn = e.target.closest(".tab");
+  if (!btn) return;
+  activeTab = btn.dataset.tab;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t === btn));
+  for (const id of ["tableWrap", "stmtWrap", "reconWrap"])
+    document.getElementById(id).style.display = id === activeTab ? "block" : "none";
+  renderFilterBar();
+  applyFilter();
+});
+
+function jumpTo(side, idx) {
+  const tabId = side === "inv" ? "tableWrap" : "stmtWrap";
+  activeTab = tabId;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tabId));
+  for (const id of ["tableWrap", "stmtWrap", "reconWrap"])
+    document.getElementById(id).style.display = id === tabId ? "block" : "none";
+  renderFilterBar();
+  applyFilter();
+  const tbody = document.querySelector(side === "inv" ? "#tbl tbody" : "#stmtTbl tbody");
+  const tr = tbody.rows[idx];
+  if (!tr) return;
+  // If the destination tab's filter hides the partner row, clear that filter.
+  if (tr.style.display === "none") { filters[tabId] = "all"; renderFilterBar(); applyFilter(); }
+  tr.scrollIntoView({ block: "center" });
+  tr.classList.remove("flash"); void tr.offsetWidth; tr.classList.add("flash");
+}
+document.getElementById("results").addEventListener("click", e => {
+  const mk = e.target.closest(".mk");
+  if (!mk || (mk.dataset.side !== "inv" && mk.dataset.side !== "stmt")) return;
+  const idx = Number(mk.dataset.idx);
+  if (mk.dataset.side === "inv") {
+    const r = records[idx];
+    if (r && r.matchRef !== null && r.matchRef !== undefined) jumpTo("stmt", r.matchRef);
+  } else {
+    const s = stmtLines[idx];
+    if (s && s.matchIdx !== null && s.matchIdx !== undefined) jumpTo("inv", s.matchIdx);
+  }
+});
+
+/* Statement loading */
+document.getElementById("stmtBtn").addEventListener("click", () => document.getElementById("stmtInput").click());
+document.getElementById("stmtInput").addEventListener("change", async () => {
+  const f = document.getElementById("stmtInput").files[0];
+  if (f) await loadStatement(f);
+});
+async function loadStatement(file) {
+  progress.textContent = "Reading statement: " + file.name;
+  try {
+    const lines = await pdfToLines(await file.arrayBuffer(), 80);
+    const { lines: parsed, warnings } = parseStatement(lines);
+    if (!parsed.length) { progress.textContent = "No statement line items found in " + file.name + " — is this an ER Detail Statement?"; return; }
+    stmtLines = parsed; stmtName = file.name;
+    const due = parsed.reduce((s, l) => s + l.totalDue, 0);
+    document.getElementById("stmtMeta").textContent =
+      `Statement: ${file.name} — ${parsed.length} line items across ${new Set(parsed.map(l => l.supplier)).size} suppliers, ` +
+      `total due $${due.toFixed(2)}` + (warnings.length ? ` (${warnings.length} unparsed rows — check Statement tab)` : "");
+    document.getElementById("reconBtn").style.display = "inline-block";
+    document.getElementById("results").style.display = "block";
+    runMatch();
+    progress.textContent = "";
+    commit();
+    saveState();
+  } catch (e) { progress.textContent = "Could not read statement: " + e.message; }
+}
+
+/* ---------- Undo / redo (snapshot history) ---------- */
+const HISTORY_MAX = 60;
+let history = [], hIdx = -1, commitTimer = null;
+
+function snapForHistory() {
+  return JSON.stringify({ records, stmtLines, stmtName,
+    stmtMeta: document.getElementById("stmtMeta").textContent });
+}
+
+function commit() {
+  const snap = snapForHistory();
+  if (history[hIdx] === snap) return;         // no actual change
+  history.length = hIdx + 1;                  // drop any redo tail
+  history.push(snap);
+  if (history.length > HISTORY_MAX) history.shift();
+  hIdx = history.length - 1;
+  refreshUndoButtons();
+}
+
+function scheduleCommit() {
+  clearTimeout(commitTimer);
+  commitTimer = setTimeout(() => { commit(); }, 700);
+  saveState();
+}
+
+function applySnapshot(json) {
+  const s = JSON.parse(json);
+  records = s.records || [];
+  stmtLines = s.stmtLines || [];
+  stmtName = s.stmtName || "";
+  document.getElementById("stmtMeta").textContent = s.stmtMeta || "";
+  rebuildSrcFiles();
+  render();
+  document.getElementById("cntInv").textContent = records.length ? `(${records.length})` : "";
+  if (stmtLines.length) { runMatch(); document.getElementById("reconBtn").style.display = "inline-block"; }
+  else { renderStatement(); renderReconcile(); updateSummary(); document.getElementById("reconBtn").style.display = "none"; }
+  renderThumbnails();
+  document.getElementById("results").style.display = (records.length || stmtLines.length) ? "block" : "none";
+  saveState();
+}
+
+function undo() {
+  clearTimeout(commitTimer); commit();        // flush any pending typing burst
+  if (hIdx <= 0) return;
+  hIdx--;
+  applySnapshot(history[hIdx]);
+  refreshUndoButtons();
+  progress.textContent = "Undone.";
+}
+function redo() {
+  if (hIdx >= history.length - 1) return;
+  hIdx++;
+  applySnapshot(history[hIdx]);
+  refreshUndoButtons();
+  progress.textContent = "Redone.";
+}
+function refreshUndoButtons() {
+  document.getElementById("undoBtn").disabled = hIdx <= 0;
+  document.getElementById("redoBtn").disabled = hIdx >= history.length - 1;
+}
+document.getElementById("undoBtn").addEventListener("click", undo);
+document.getElementById("redoBtn").addEventListener("click", redo);
+document.addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); redo(); }
+});
+
+/* ---------- Workspaces (multiple reconciliations) + autosave ---------- */
+const STATE_KEY = "cowichanInvoiceExtractor_v1";      // legacy single-state (migrated)
+const WS_KEY = "eyeRecInvoiceReconciliation_v2";
+let workspaces = [], activeWsId = null, saveTimer = null;
+
+function stateSnapshot() {
+  return {
+    when: new Date().toISOString(),
+    clinic: document.getElementById("clinic").value,
+    month: document.getElementById("month").value,
+    records, stmtLines, stmtName,
+    stmtMeta: document.getElementById("stmtMeta").textContent,
+  };
+}
+
+function activeWs() { return workspaces.find(w => w.id === activeWsId); }
+
+function autoName(s) {
+  const m = (s.month || "").trim();
+  return `${s.clinic || "Cobble Hill"}${m ? " — " + m : ""}`;
+}
+
+// Copy live UI state into the active workspace object (in memory).
+function persistLive() {
+  const ws = activeWs();
+  if (!ws) return;
+  ws.data = stateSnapshot();
+  if (!ws.customName) ws.name = autoName(ws.data);
+  ws.when = ws.data.when;
+}
+
+function saveState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    persistLive();
+    renderSidebar();
+    try {
+      localStorage.setItem(WS_KEY, JSON.stringify({
+        activeWsId,
+        workspaces: workspaces.map(w => ({ id: w.id, name: w.name, customName: w.customName, when: w.when, data: w.data })),
+      }));
+    } catch (e) { /* storage full/blocked — file save still works */ }
+  }, 500);
+}
+
+// Apply a workspace's saved data to the live UI.
+function applyState(s) {
+  document.getElementById("clinic").value = s.clinic || "Cobble Hill";
+  document.getElementById("month").value = s.month || "";
+  records = s.records || [];
+  stmtLines = s.stmtLines || [];
+  stmtName = s.stmtName || "";
+  rebuildSrcFiles();
+  document.getElementById("stmtMeta").textContent = s.stmtMeta || "";
+  render();
+  document.getElementById("cntInv").textContent = records.length ? `(${records.length})` : "";
+  if (stmtLines.length) {
+    document.getElementById("reconBtn").style.display = "inline-block";
+    runMatch();
+  } else {
+    renderStatement(); renderReconcile(); updateSummary();
+    document.getElementById("reconBtn").style.display = "none";
+    document.getElementById("printBtn").style.display = "none";
+  }
+  renderThumbnails();
+  document.getElementById("results").style.display = (records.length || stmtLines.length) ? "block" : "none";
+  document.getElementById("restoreNote").style.display = "none";
+  progress.textContent = "";
+}
+
+function switchWs(id) {
+  if (id === activeWsId) return;
+  clearTimeout(commitTimer); commit();
+  persistLive();
+  const old = activeWs();
+  if (old) { old.history = history; old.hIdx = hIdx; }
+  activeWsId = id;
+  const ws = activeWs();
+  history = ws.history || []; hIdx = ws.hIdx ?? -1;
+  applyState(ws.data);
+  if (hIdx < 0) commit();     // baseline for a fresh workspace
+  refreshUndoButtons();
+  renderSidebar();
+  saveState();
+}
+
+function newWs(data, name) {
+  const ws = {
+    id: "ws" + Date.now() + Math.floor(Math.random() * 1e4),
+    name: name || autoName(data || { clinic: "Cobble Hill" }),
+    customName: !!name, when: new Date().toISOString(),
+    data: data || { clinic: "Cobble Hill", month: "", records: [], stmtLines: [], stmtName: "", stmtMeta: "" },
+    history: [], hIdx: -1,
+  };
+  workspaces.unshift(ws);
+  switchWs(ws.id);
+  return ws;
+}
+
+function renderSidebar() {
+  const list = document.getElementById("wsList");
+  list.innerHTML = workspaces.map(w => {
+    const d = w.data || {};
+    const n = (d.records || []).length;
+    const sub = `${n} invoice${n === 1 ? "" : "s"}${(d.stmtLines || []).length ? " · statement" : ""} · ${new Date(w.when).toLocaleDateString()}`;
+    return `<div class="wsItem ${w.id === activeWsId ? "active" : ""}" data-ws="${w.id}">` +
+      `<div class="wname">${w.name.replace(/</g, "&lt;")}</div><div class="wsub">${sub}</div>` +
+      `<div class="wact"><span data-ren="${w.id}" title="Rename">✎</span><span data-delws="${w.id}" title="Delete">✕</span></div></div>`;
+  }).join("");
+}
+
+document.getElementById("wsList").addEventListener("click", e => {
+  const ren = e.target.closest("[data-ren]");
+  if (ren) {
+    const ws = workspaces.find(w => w.id === ren.dataset.ren);
+    const name = prompt("Rename reconciliation:", ws.name);
+    if (name && name.trim()) { ws.name = name.trim(); ws.customName = true; renderSidebar(); saveState(); }
+    return;
+  }
+  const del = e.target.closest("[data-delws]");
+  if (del) {
+    const ws = workspaces.find(w => w.id === del.dataset.delws);
+    if (!confirm(`Delete "${ws.name}"?\n\nThis removes that reconciliation and its saved progress. This cannot be undone.`)) return;
+    workspaces = workspaces.filter(w => w.id !== ws.id);
+    delete fileMaps[ws.id];
+    if (activeWsId === ws.id) {
+      activeWsId = null;
+      if (workspaces.length) switchWs(workspaces[0].id);
+      else newWs();
+    } else { renderSidebar(); saveState(); }
+    return;
+  }
+  const item = e.target.closest(".wsItem");
+  if (item) switchWs(item.dataset.ws);
+});
+document.getElementById("newWsBtn").addEventListener("click", () => newWs());
+const SIDE_KEY = "eyeRecReconSidebarHidden";
+function setSidebarHidden(hidden) {
+  document.body.classList.toggle("side-hidden", hidden);
+  document.getElementById("sideToggle").title = hidden ? "Show the reconciliations sidebar" : "Hide the reconciliations sidebar";
+  try { localStorage.setItem(SIDE_KEY, hidden ? "1" : ""); } catch (e) {}
+}
+document.getElementById("sideToggle").addEventListener("click", () =>
+  setSidebarHidden(!document.body.classList.contains("side-hidden")));
+document.getElementById("sideCollapse").addEventListener("click", () => setSidebarHidden(true));
+try { if (localStorage.getItem(SIDE_KEY) === "1") setSidebarHidden(true); } catch (e) {}
+
+// Restore on open: v2 workspaces, else migrate legacy v1 single-state.
+(function restore() {
+  let v2 = null;
+  try { v2 = JSON.parse(localStorage.getItem(WS_KEY)); } catch (e) {}
+  if (v2 && v2.workspaces?.length) {
+    workspaces = v2.workspaces.map(w => ({ ...w, history: [], hIdx: -1 }));
+    activeWsId = null;
+    switchWs(v2.activeWsId && workspaces.some(w => w.id === v2.activeWsId) ? v2.activeWsId : workspaces[0].id);
+  } else {
+    let v1 = null;
+    try { v1 = JSON.parse(localStorage.getItem(STATE_KEY)); } catch (e) {}
+    if (v1 && (v1.records?.length || v1.stmtLines?.length)) {
+      newWs(v1);
+      try { localStorage.removeItem(STATE_KEY); } catch (e) {}
+    } else newWs();
+  }
+  const ws = activeWs();
+  if (ws && ((ws.data.records || []).length || (ws.data.stmtLines || []).length)) {
+    const note = document.getElementById("restoreNote");
+    note.style.display = "block";
+    note.textContent = `Restored "${ws.name}" from ${new Date(ws.when).toLocaleString()} — all edits kept. ` +
+      `Drag the invoice folder in again if you want thumbnails and the viewer back. Other reconciliations are in the sidebar.`;
+  }
+})();
+commit();   // history baseline
+
+document.getElementById("saveBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(stateSnapshot(), null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const month = (document.getElementById("month").value || "progress").replace(/ /g, "_");
+  a.download = `InvoiceExtractor_${month}_${new Date().toISOString().slice(0, 10)}.json`;
+  a.click(); URL.revokeObjectURL(a.href);
+});
+document.getElementById("loadBtn").addEventListener("click", () => document.getElementById("loadInput").click());
+document.getElementById("loadInput").addEventListener("change", async () => {
+  const f = document.getElementById("loadInput").files[0];
+  if (!f) return;
+  try {
+    const s = JSON.parse(await f.text());
+    if (!s.records && !s.stmtLines) throw new Error("not a progress file");
+    newWs(s);   // loads as its own reconciliation in the sidebar
+    document.getElementById("restoreNote").style.display = "block";
+    document.getElementById("restoreNote").textContent =
+      `Loaded "${f.name}" (saved ${new Date(s.when).toLocaleString()}) as a new reconciliation. Drag the invoice folder in again for previews.`;
+  } catch (e) { progress.textContent = "Could not load progress file: " + e.message; }
+});
+
+document.getElementById("resetBtn").addEventListener("click", () => {
+  const ws = activeWs();
+  if (!confirm(`Are you sure you want to clear everything and reset "${ws ? ws.name : "this reconciliation"}"?\n\nAll its extracted rows, edits, and loaded statement will be removed. Other reconciliations in the sidebar and progress files on disk are not affected.`)) return;
+  records = []; srcFiles = []; stmtLines = []; stmtName = "";
+  document.querySelector("#tbl tbody").innerHTML = "";
+  document.querySelector("#stmtTbl tbody").innerHTML = "";
+  document.getElementById("reconWrap").innerHTML = "";
+  document.getElementById("summary").innerHTML = "";
+  document.getElementById("stmtMeta").textContent = "";
+  document.getElementById("cntInv").textContent = "";
+  document.getElementById("cntStmt").textContent = "";
+  document.getElementById("cntRecon").textContent = "";
+  document.getElementById("results").style.display = "none";
+  document.getElementById("reconBtn").style.display = "none";
+  document.getElementById("restoreNote").style.display = "none";
+  document.getElementById("month").value = "";
+  progress.textContent = "Cleared. Drop a folder to start fresh. (Even this can be undone with Ctrl+Z.)";
+  commit();
+  saveState();
+});
+
+/* ---------- Printable reconciliation report ---------- */
+const APP_VERSION = "2.2";
+const APP_UPDATED = "August 11, 2026";
+document.getElementById("footer").textContent =
+  `Eye Recommend - Invoice Reconciliation v${APP_VERSION} · updated ${APP_UPDATED} · Cowichan Eyecare`;
+
+document.getElementById("printBtn").addEventListener("click", () => {
+  const fmt = v => isNaN(v) || v === "" || v === null ? "—" : "$" + Number(v).toFixed(2);
+  const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const clinic = document.getElementById("clinic").value;
+  const month = document.getElementById("month").value || "(month not set)";
+  const matched = stmtLines.filter(s => s.matchState === "ok").length;
+  const mism = records.map((r, i) => [r, i]).filter(([r]) => r.matchState === "amt");
+  const missing = stmtLines.filter(s => s.matchState === "missing");
+  const noStmt = records.filter(r => r.matchState === "none");
+  const missingDue = missing.reduce((a, s) => a + s.totalDue, 0);
+  const net = records.reduce((s, r) => s + (parseFloat(r.total) || 0), 0);
+  const dups = records.filter(r => r.dupOf);
+
+  let h = `<h2>Eye Recommend Reconciliation Report</h2>` +
+    `<div class="meta">Clinic: <b>${esc(clinic)}</b> &nbsp;·&nbsp; Period: <b>${esc(month)}</b> &nbsp;·&nbsp; ` +
+    `Statement: ${esc(stmtName)} &nbsp;·&nbsp; Generated: ${new Date().toLocaleString()} &nbsp;·&nbsp; ` +
+    `Eye Recommend - Invoice Reconciliation v${APP_VERSION}</div>` +
+    `<div class="meta"><b>${matched}/${stmtLines.length}</b> statement lines matched &nbsp;·&nbsp; ` +
+    `<b>${mism.length}</b> amount mismatch${mism.length === 1 ? "" : "es"} &nbsp;·&nbsp; ` +
+    `<b>${missing.length}</b> missing invoice${missing.length === 1 ? "" : "s"} (${fmt(missingDue)}) &nbsp;·&nbsp; ` +
+    `Folder net: ${fmt(net)}</div>`;
+
+  h += `<h3>Amount mismatches (${mism.length})</h3><table><tr><th>File</th><th>Vendor</th><th>Invoice #</th><th>Folder total</th><th>Stmt gross</th><th>Stmt total due</th></tr>`;
+  for (const [r] of mism) {
+    const s = stmtLines[r.matchRef];
+    h += `<tr><td>${esc(r.file)}</td><td>${esc(r.vendor)}</td><td>${esc(r.invoice_number)}</td><td>${fmt(parseFloat(r.total))}</td><td>${fmt(s.gross)}</td><td>${fmt(s.totalDue)}</td></tr>`;
+  }
+  if (!mism.length) h += `<tr><td colspan="6">None</td></tr>`;
+  h += `</table>`;
+
+  h += `<h3>Missing invoices — on statement, not in folder (${missing.length})</h3><table><tr><th>Supplier</th><th>Invoice #</th><th>Date</th><th>Gross</th><th>Total due</th></tr>`;
+  for (const s of missing)
+    h += `<tr><td>${esc(s.supplier)}</td><td>${esc(s.inv)}</td><td>${esc(s.date)}</td><td>${fmt(s.gross)}</td><td>${fmt(s.totalDue)}</td></tr>`;
+  if (!missing.length) h += `<tr><td colspan="5">None</td></tr>`;
+  h += `</table>`;
+
+  if (dups.length) {
+    h += `<h3>Possible duplicates (${dups.length})</h3><table><tr><th>File</th><th>Vendor</th><th>Invoice #</th><th>Total</th><th>Duplicate of</th></tr>`;
+    for (const r of dups)
+      h += `<tr><td>${esc(r.file)}</td><td>${esc(r.vendor)}</td><td>${esc(r.invoice_number)}</td><td>${fmt(parseFloat(r.total))}</td><td>${esc(r.dupOf)}</td></tr>`;
+    h += `</table>`;
+  }
+
+  h += `<h3>Not on statement (${noStmt.length}) — direct-billed vendors are expected here</h3><table><tr><th>File</th><th>Vendor</th><th>Invoice #</th><th>Total</th></tr>`;
+  for (const r of noStmt)
+    h += `<tr><td>${esc(r.file)}</td><td>${esc(r.vendor)}</td><td>${esc(r.invoice_number)}</td><td>${fmt(parseFloat(r.total))}</td></tr>`;
+  if (!noStmt.length) h += `<tr><td colspan="4">None</td></tr>`;
+  h += `</table>`;
+
+  h += `<div class="sig"><div>Reviewed by</div><div>Date</div></div>`;
+  document.getElementById("printReport").innerHTML = h;
+  window.print();
+});
+
+/* Reconciliation CSV */
+document.getElementById("reconBtn").addEventListener("click", () => {
+  const esc = v => { v = String(v ?? ""); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const rows = ["type,supplier_or_vendor,invoice_number,date,your_total,stmt_gross,stmt_total_due,file"];
+  for (const r of records.filter(r => r.matchState === "amt")) {
+    const s = stmtLines[r.matchRef];
+    rows.push(["amount_mismatch", r.vendor, r.invoice_number, r.date_in, r.total, s.gross, s.totalDue, r.file].map(esc).join(","));
+  }
+  for (const s of stmtLines.filter(s => s.matchState === "missing"))
+    rows.push(["missing_invoice", s.supplier, s.inv, s.date, "", s.gross, s.totalDue, ""].map(esc).join(","));
+  for (const r of records.filter(r => r.matchState === "none"))
+    rows.push(["not_on_statement", r.vendor, r.invoice_number, r.date_in, r.total, "", "", r.file].map(esc).join(","));
+  const blob = new Blob(["﻿" + rows.join("\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `Reconciliation_${(document.getElementById("month").value || "month").replace(/ /g, "_")}.csv`;
+  a.click(); URL.revokeObjectURL(a.href);
+});
+
+document.getElementById("exportBtn").addEventListener("click", () => {
+  const clinic = document.getElementById("clinic").value;
+  const month = document.getElementById("month").value || "unknown-month";
+  const cols = ["file","vendor","invoice_number","date_in","date_out","account","subtotal","discount","handling","total","currency","doc_type","status","matchState","dupOf","notes"];
+  const esc = v => { v = String(v ?? ""); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const rows = [cols.join(",")];
+  // refresh from inputs
+  document.querySelectorAll("#tbl tbody input").forEach(inp => {
+    const r = records[inp.dataset.i];
+    r[inp.dataset.f] = inp.dataset.f === "notes" ? inp.value.split(" | ") : inp.value;
+  });
+  for (const r of records)
+    rows.push(cols.map(c => esc(c === "notes" ? (Array.isArray(r.notes) ? r.notes.join("; ") : r.notes) : r[c])).join(","));
+  const blob = new Blob(["﻿" + rows.join("\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `Invoices_${clinic.replace(/ /g, "_")}_${month.replace(/ /g, "_")}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+</script>
+</body>
+</html>
