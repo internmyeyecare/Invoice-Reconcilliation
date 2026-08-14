@@ -200,6 +200,9 @@
     <div><label>Eye Recommend statement</label>
       <button class="stmtbtn" id="stmtBtn">Load Detail Statement PDF</button>
       <input type="file" id="stmtInput" accept=".pdf" style="display:none"></div>
+    <div><label>Edited CSV</label>
+      <button class="stmtbtn" id="csvInBtn" title="Re-import a CSV downloaded from this tool (after editing it in Excel)">Import CSV</button>
+      <input type="file" id="csvInInput" accept=".csv,text/csv" style="display:none"></div>
   </div>
   <div id="drop">
     <strong>Drop invoice folder here</strong>
@@ -1559,7 +1562,7 @@ document.getElementById("resetBtn").addEventListener("click", () => {
 });
 
 /* ---------- Printable reconciliation report ---------- */
-const APP_VERSION = "2.2";
+const APP_VERSION = "2.3";
 const APP_UPDATED = "August 11, 2026";
 document.getElementById("footer").textContent =
   `Eye Recommend - Invoice Reconciliation v${APP_VERSION} · updated ${APP_UPDATED} · Cowichan Eyecare`;
@@ -1637,25 +1640,160 @@ document.getElementById("reconBtn").addEventListener("click", () => {
   a.click(); URL.revokeObjectURL(a.href);
 });
 
+const INV_COLS = ["file","vendor","invoice_number","date_in","date_out","account","subtotal","discount","handling","total","currency","doc_type","status","matchState","dupOf","notes"];
+const STMT_COLS = ["supplier","invoice_number","date","gross","er_discount","total_due","matchState"];
+
 document.getElementById("exportBtn").addEventListener("click", () => {
   const clinic = document.getElementById("clinic").value;
   const month = document.getElementById("month").value || "unknown-month";
-  const cols = ["file","vendor","invoice_number","date_in","date_out","account","subtotal","discount","handling","total","currency","doc_type","status","matchState","dupOf","notes"];
   const esc = v => { v = String(v ?? ""); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const rows = [cols.join(",")];
   // refresh from inputs
   document.querySelectorAll("#tbl tbody input").forEach(inp => {
     const r = records[inp.dataset.i];
-    r[inp.dataset.f] = inp.dataset.f === "notes" ? inp.value.split(" | ") : inp.value;
+    if (r) r[inp.dataset.f] = inp.dataset.f === "notes" ? inp.value.split(" | ") : inp.value;
   });
+  const rows = [];
+  rows.push(["#EyeRecReconciliation","version",APP_VERSION,"clinic",clinic,"month",month,"exported",new Date().toISOString()].map(esc).join(","));
+  rows.push("#INVOICES");
+  rows.push(INV_COLS.join(","));
   for (const r of records)
-    rows.push(cols.map(c => esc(c === "notes" ? (Array.isArray(r.notes) ? r.notes.join("; ") : r.notes) : r[c])).join(","));
-  const blob = new Blob(["﻿" + rows.join("\n")], { type: "text/csv;charset=utf-8" });
+    rows.push(INV_COLS.map(c => esc(c === "notes" ? (Array.isArray(r.notes) ? r.notes.join("; ") : r.notes) : r[c])).join(","));
+  if (stmtLines.length) {
+    rows.push("#STATEMENT");
+    rows.push(STMT_COLS.join(","));
+    for (const s of stmtLines)
+      rows.push([s.supplier, s.inv, s.date, s.gross, s.erDisc, s.totalDue, s.matchState].map(esc).join(","));
+    rows.push("#RECONCILE (informational — regenerated automatically when this CSV is imported)");
+    rows.push("type,supplier_or_vendor,invoice_number,date,your_total,stmt_gross,stmt_total_due,file");
+    for (const r of records.filter(r => r.matchState === "amt")) {
+      const s = stmtLines[r.matchRef] || {};
+      rows.push(["amount_mismatch", r.vendor, r.invoice_number, r.date_in, r.total, s.gross, s.totalDue, r.file].map(esc).join(","));
+    }
+    for (const s of stmtLines.filter(s => s.matchState === "missing"))
+      rows.push(["missing_invoice", s.supplier, s.inv, s.date, "", s.gross, s.totalDue, ""].map(esc).join(","));
+    for (const r of records.filter(r => r.matchState === "none"))
+      rows.push(["not_on_statement", r.vendor, r.invoice_number, r.date_in, r.total, "", "", r.file].map(esc).join(","));
+  }
+  const blob = new Blob(["﻿" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `Invoices_${clinic.replace(/ /g, "_")}_${month.replace(/ /g, "_")}.csv`;
+  a.download = `EyeRec_${clinic.replace(/ /g, "_")}_${month.replace(/ /g, "_")}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
+});
+
+/* ---------- CSV import (round-trip of the export above) ---------- */
+function parseCsvText(text) {
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = []; let row = [], field = "", inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
+      else field += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); rows.push(row); row = []; field = "";
+    } else field += c;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.length > 1 || (r[0] || "").trim() !== "");
+}
+
+const csvNum = v => {
+  const s = String(v ?? "").replace(/[$,\s]/g, "");
+  if (s === "" || s === "—") return "";
+  const n = parseFloat(s);
+  return isNaN(n) ? "" : n;
+};
+
+document.getElementById("csvInBtn").addEventListener("click", () => document.getElementById("csvInInput").click());
+document.getElementById("csvInInput").addEventListener("change", async () => {
+  const f = document.getElementById("csvInInput").files[0];
+  document.getElementById("csvInInput").value = "";
+  if (!f) return;
+  try {
+    const rows = parseCsvText(await f.text());
+    // Locate sections; a bare header row without markers is treated as invoices.
+    let sec = "", invHdr = null, stmtHdr = null;
+    const invRows = [], stRows = [];
+    for (const row of rows) {
+      const c0 = (row[0] || "").trim();
+      if (c0.startsWith("#")) {
+        if (/^#INVOICES/i.test(c0)) sec = "inv";
+        else if (/^#STATEMENT/i.test(c0)) sec = "stmt";
+        else if (/^#RECONCILE/i.test(c0)) sec = "recon";
+        else if (/^#EyeRecReconciliation/i.test(c0)) {
+          for (let i = 1; i < row.length - 1; i++) {
+            if (row[i] === "clinic" && row[i + 1]) document.getElementById("clinic").value = row[i + 1];
+            if (row[i] === "month") document.getElementById("month").value = row[i + 1] || "";
+          }
+        }
+        continue;
+      }
+      if (!sec && c0 === "file") { sec = "inv"; }   // headerless legacy export
+      if (sec === "inv") { if (!invHdr) invHdr = row.map(h => h.trim()); else invRows.push(row); }
+      else if (sec === "stmt") { if (!stmtHdr) stmtHdr = row.map(h => h.trim()); else stRows.push(row); }
+    }
+    if (!invHdr || !invRows.length) throw new Error("no #INVOICES section found — is this a CSV downloaded from this tool?");
+
+    const col = (hdr, row, name) => { const i = hdr.indexOf(name); return i >= 0 ? row[i] : ""; };
+    const MONEY_FIELDS = new Set(["subtotal", "discount", "handling", "total"]);
+    const newRecords = invRows.map(row => {
+      const r = {};
+      for (const c of INV_COLS) {
+        let v = col(invHdr, row, c);
+        if (MONEY_FIELDS.has(c)) v = csvNum(v);
+        r[c] = v;
+      }
+      r.notes = r.notes ? [String(r.notes)] : [];
+      if (!["auto", "review", "scanned", "verified"].includes(r.status)) r.status = "review";
+      r.doc_type = r.doc_type || "invoice";
+      r.currency = r.currency || "CAD";
+      r.matchState = undefined; r.matchRef = null; r.dupOf = null;   // recomputed
+      return r;
+    }).filter(r => r.file || r.vendor || r.invoice_number);
+
+    let newStmt = null, skipped = 0;
+    if (stmtHdr && stRows.length) {
+      newStmt = [];
+      for (const row of stRows) {
+        const gross = csvNum(col(stmtHdr, row, "gross"));
+        const totalDue = csvNum(col(stmtHdr, row, "total_due"));
+        if (gross === "" && totalDue === "") { skipped++; continue; }
+        newStmt.push({
+          supplier: col(stmtHdr, row, "supplier"), inv: col(stmtHdr, row, "invoice_number"),
+          date: col(stmtHdr, row, "date"), gross: gross === "" ? 0 : gross,
+          erDisc: csvNum(col(stmtHdr, row, "er_discount")),
+          totalDue: totalDue === "" ? 0 : totalDue,
+          matchState: "missing", matchIdx: null,
+        });
+      }
+    }
+
+    records = newRecords;
+    if (newStmt) {
+      stmtLines = newStmt;
+      stmtName = stmtName || f.name;
+      document.getElementById("stmtMeta").textContent =
+        `Statement: ${stmtName} — ${stmtLines.length} line items (imported from CSV)`;
+      document.getElementById("reconBtn").style.display = "inline-block";
+    }
+    rebuildSrcFiles();
+    render();
+    document.getElementById("cntInv").textContent = `(${records.length})`;
+    if (stmtLines.length) runMatch(); else updateSummary();
+    renderThumbnails();
+    document.getElementById("results").style.display = "block";
+    progress.textContent = `Imported ${f.name}: ${records.length} invoice rows` +
+      (newStmt ? `, ${stmtLines.length} statement lines` : ", statement kept from this session") +
+      (skipped ? ` (${skipped} malformed statement rows skipped)` : "") +
+      ". Reconciliation recomputed. Undo (Ctrl+Z) restores the previous state.";
+    commit();
+    saveState();
+  } catch (e) { progress.textContent = "Could not import CSV: " + e.message; }
 });
 </script>
 </body>
